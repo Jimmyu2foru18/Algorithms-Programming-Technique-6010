@@ -1,0 +1,180 @@
+[Markdown cell: Title]
+
+Welcome to my final project walkthrough. This notebook answers one question: which video game publishers produce the most million-plus sellers per year, using only information available before a game is released?
+
+The dataset is vgsales.csv, which covers games from 1980 to 2020. I'll build two machine learning models—Random Forest and XGBoost, neither of which we covered in class—and compare how well they predict whether a game will sell at least one million copies globally. After training, I'll use the model's predictions to rank publishers by how many hits they produce each year.
+
+[Code cell: Imports]
+
+First, I import the libraries I need. NumPy and pandas for data handling, matplotlib for plotting, and scikit-learn for preprocessing (OneHotEncoder, SimpleImputer, ColumnTransformer, Pipeline), train/test splitting, cross-validation, and evaluation metrics (accuracy, precision, recall, F1, confusion matrix). I also import RandomForestClassifier and XGBClassifier for the two machine learning algorithms.
+
+[Code cell: Load the data]
+
+I load vgsales.csv into a pandas DataFrame, print its shape and column names, and show the first few rows so you can see what the raw data looks like. The dataset contains Rank, Name, Platform, Year, Genre, Publisher, and regional sales columns (NA, EU, JP, Other, Global).
+
+[Markdown cell: Target construction introduction]
+
+First we construct the target variable: hit_game is 1 if Global_Sales is at least 1.0 million, 0 otherwise. We then drop all sales, rank, and identifier columns so the model cannot see the answer during training.
+
+[Code cell: Target construction + leakage control]
+
+This is the most important preprocessing step. I create the target variable hit_game, which is 1 if Global_Sales is at least 1.0 million and 0 otherwise. Then I drop all sales and rank columns—including the game name—because those are post-release results that would leak information into the model.
+
+[Markdown cell: Data cleaning introduction]
+
+Next we clean the data. We remove exact duplicate rows. We drop any rows where Year or Publisher is missing, since both are needed as model features. We convert Year from float to integer for consistency.
+
+[Code cell: Data cleaning]
+
+I remove exact duplicate rows, then drop any rows where Year or Publisher is missing. I convert Year from float to integer. I also print the cleaned shape, hit rate, and hit count.
+
+[Markdown cell: EDA introduction]
+
+Before modeling, we explore the distribution of hits by publisher and genre to understand the data better. This helps us see which publishers and genres produce the most million-plus sellers, informing our model's predictions. Below is the first visualization.
+
+[Code cell: Visualization 1 — Top 15 publishers by total hits]
+
+This bar chart shows which publishers have produced the most million-plus sellers (games with Global_Sales >= 1.0M) across the entire dataset. It establishes which publishers are historically the most successful at producing hits, providing context for the machine learning model.
+
+[Markdown cell: Visualization 1 explanation]
+
+This bar chart shows which publishers have produced the most million-plus sellers across the entire dataset. It establishes which publishers are historically the most successful at producing hits, providing context for the machine learning model.
+
+[Code cell: Visualization 2 — Hit rate by genre]
+
+This bar chart shows the hit rate (proportion of games selling 1M+ copies) for each genre. Genres with higher hit rates are more likely to produce million-plus sellers, which helps us understand whether genre is a meaningful predictor for the model.
+
+[Markdown cell: Visualization 2 explanation]
+
+This bar chart shows the hit rate for each genre. Genres with higher hit rates are more likely to produce million-plus sellers, which helps us understand whether genre is a meaningful predictor for the model.
+
+[Code cell: Visualization 3 — Million-plus sellers per release year]
+
+This line chart shows the number of million-plus sellers released each year. It reveals temporal trends in hit production—whether hit production has increased or decreased over time—which helps contextualize the Year feature used in the model.
+
+[Markdown cell: Visualization 3 explanation]
+
+This line chart shows the number of million-plus sellers released each year. It reveals temporal trends in hit production, which helps contextualize the Year feature used in the model.
+
+[Code cell: Visualization 4 — Hit rate by Publisher × Year heatmap]
+
+This heatmap shows the hit rate for each of the top 10 publishers across release years. Darker cells indicate a higher proportion of that publisher's games were hits in that year. It reveals whether certain publishers consistently produce hits over time or have peak periods.
+
+[Markdown cell: Visualization 4 explanation]
+
+This heatmap shows the hit rate for each of the top 10 publishers across release years. Darker cells indicate a higher proportion of hits, revealing whether certain publishers consistently produce hits over time.
+
+[Markdown cell: Train/test split introduction]
+
+Here we train a model to predict whether a game will be a million-plus seller based on its pre-release features. We use a stratified train/test split to ensure the hit/non-hit distribution is preserved in both sets. The features are Publisher, Platform, Year, and Genre—all known before release. The target is the binary hit_game label (Global_Sales >= 1.0 million).
+
+[Code cell: Train / test split]
+
+I split the data into training and test sets using a stratified split so both sets preserve the same hit rate. I keep the test set completely untouched until the very end so it's a true held-out evaluation.
+
+[Code cell: Engineer pre-release features]
+
+Now I engineer features that would be known before release. I create a release_decade column from the year (e.g., "1990s", "2000s"), and a console_generation column mapping each platform to its hardware generation. All feature engineering is done on the training data only and applied to the test set, preventing data leakage.
+
+[Code cell: Preprocessing pipeline]
+
+I build a ColumnTransformer pipeline. Numeric features (Year, console_generation) get median imputation. Categorical features (Publisher, Platform, Genre, release_decade) get most-frequent imputation followed by one-hot encoding. I also set up a 5-fold stratified cross-validator for model evaluation.
+
+[Markdown cell: Random Forest and XGBoost introduction]
+
+The two algorithms I'm using are Random Forest—a bagged ensemble of decision trees—and XGBoost, a gradient-boosted tree ensemble. Both are tree-based ensembles we haven't covered in class, and both are well-suited to binary classification with categorical features.
+
+[Code cell: Define both models]
+
+I define two scikit-learn pipelines. Each chains preprocessing and the classifier. For Random Forest, I use 300 trees with balanced class weights. For XGBoost, I use 300 estimators, max depth 6, learning rate 0.05, and logloss as the evaluation metric.
+
+[Markdown cell: Random Forest cross-validation introduction]
+
+Next, I evaluate Random Forest using stratified 5-fold cross-validation on the training data.
+
+[Code cell: Random Forest cross-validation]
+
+I run cross-validate with accuracy, F1, precision, and recall scoring. Then I fit the full pipeline on all training data and evaluate on the held-out test set, printing accuracy, precision, recall, F1, and the confusion matrix.
+
+[Markdown cell: XGBoost cross-validation introduction]
+
+Now I do the same evaluation for XGBoost.
+
+[Code cell: XGBoost cross-validation]
+
+I run the same 5-fold cross-validation and test-set evaluation for XGBoost, printing all the same metrics and the confusion matrix.
+
+[Code cell: Summary table]
+
+I combine the test-set metrics and cross-validation means into a summary table so you can compare Random Forest and XGBoost side by side.
+
+[Markdown cell: Performance visualization introduction]
+
+The following visualization compares Random Forest and XGBoost side by side on the held-out test set. It shows accuracy, precision, recall, and F1 score for both models so we can see which algorithm performs better at predicting million-plus sellers.
+
+[Code cell: Visualization 5 — Test metrics grouped bar chart]
+
+This grouped bar chart places Random Forest and XGBoost side by side for each metric. It makes it easy to see which model wins on accuracy, precision, recall, and F1, giving a quick visual comparison of the two algorithms.
+
+[Markdown cell: Visualization 5 explanation]
+
+This grouped bar chart places Random Forest and XGBoost side by side for each metric, giving a quick visual comparison of the two algorithms.
+
+[Code cell: Visualization 6 — Confusion matrix heatmaps]
+
+These confusion matrix heatmaps show where each model makes errors. Rows are the true class (Not a Hit / Hit), columns are the predicted class. The numbers show how many games were correctly or incorrectly classified, revealing whether the model tends to miss hits or falsely label non-hits as hits.
+
+[Markdown cell: Visualization 6 explanation]
+
+These confusion matrix heatmaps show where each model makes errors, revealing whether the model tends to miss hits or falsely label non-hits as hits.
+
+[Markdown cell: Feature importance introduction]
+
+This code calculates the feature importance for the models using training data only. It fits the preprocessing pipeline to the training data, retrieves the one-hot encoded feature names, and combines them with numeric features. This ensures no test-set information leaks into the feature importance calculation. The following visualization charts these importance scores.
+
+[Code cell: Feature importance calculation]
+
+I pull the feature importances from the trained Random Forest and XGBoost models and print the top 10 most important features for each.
+
+[Code cell: Visualization 7 — Feature importance bar charts]
+
+This bar chart compares the top 10 most important features for Random Forest and XGBoost side by side. Feature importance tells us which pre-release variables (Publisher, Platform, Year, Genre, release decade, console generation) contribute most to each model's predictions.
+
+[Markdown cell: Visualization 7 explanation]
+
+This bar chart compares the top 10 most important features for each model, showing which pre-release variables contribute most to the predictions.
+
+[Markdown cell: Post-model analysis introduction]
+
+Post-model analysis: we group the test set predictions by Publisher and Year to see which publishers produce the most million-plus sellers per year. This directly answers the project question using the actual outcomes from the held-out test set. The following visualizations show the results.
+
+[Code cell: Post-model analysis — publisher × year hit production]
+
+I combine the test set features with actual hit labels and both models' predictions into a results DataFrame. Then I group by Publisher and Year to compute total hits, game counts, and hit rates. I also identify the top 10 publishers by total actual hits in the test set.
+
+[Code cell: Visualization 8 — Top publishers by actual hits]
+
+This bar chart shows which publishers produced the most million-plus sellers in the held-out test set, based on actual outcomes. It directly answers the project question: which publishers produce the most hits.
+
+[Markdown cell: Visualization 8 explanation]
+
+This bar chart shows which publishers produced the most million-plus sellers in the held-out test set, based on actual outcomes.
+
+[Code cell: Visualization 9 — Hits per year for top 5 publishers]
+
+This line chart shows actual million-plus sellers per year for the top 5 publishers. It reveals whether hit production is consistent over time or concentrated in certain years for each publisher.
+
+[Markdown cell: Visualization 9 explanation]
+
+This line chart shows actual million-plus sellers per year for the top 5 publishers, revealing whether hit production is consistent over time or concentrated in certain years.
+
+[Markdown cell: Results]
+
+Results
+Yes, pre-release metadata (Publisher, Platform, Year, Genre) has predictive power for whether a game will be a million-plus seller.
+XGBoost and Random Forest are compared side by side on accuracy, precision, recall, and F1.
+The publisher-by-year analysis shows which publishers produce the most hits per year based on actual test-set outcomes.
+This works as a triage tool for identifying high-potential publishers, but cannot capture game quality or marketing spend, so it is not a definitive hit detector.
+[Code cell: Save processed features]
+
+I save the test set predictions and the engineered training and test features to CSV files for reuse.
