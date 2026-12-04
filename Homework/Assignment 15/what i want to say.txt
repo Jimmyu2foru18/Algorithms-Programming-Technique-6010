@@ -1,180 +1,334 @@
-[Markdown cell: Title]
+[OPENING / HOOK — 0:00 to 1:30]
 
-Welcome to my final project walkthrough. This notebook answers one question: which video game publishers produce the most million-plus sellers per year, using only information available before a game is released?
+(On screen: title slide or notebook open to cell 1)
 
-The dataset is vgsales.csv, which covers games from 1980 to 2020. I'll build two machine learning models—Random Forest and XGBoost, neither of which we covered in class—and compare how well they predict whether a game will sell at least one million copies globally. After training, I'll use the model's predictions to rank publishers by how many hits they produce each year.
 
-[Code cell: Imports]
 
-First, I import the libraries I need. NumPy and pandas for data handling, matplotlib for plotting, and scikit-learn for preprocessing (OneHotEncoder, SimpleImputer, ColumnTransformer, Pipeline), train/test splitting, cross-validation, and evaluation metrics (accuracy, precision, recall, F1, confusion matrix). I also import RandomForestClassifier and XGBClassifier for the two machine learning algorithms.
+"Hey everyone.
 
-[Code cell: Load the data]
+Today I'm walking through an end-to-end project where we try to predict a video game's critic score 
 
-I load vgsales.csv into a pandas DataFrame, print its shape and column names, and show the first few rows so you can see what the raw data looks like. The dataset contains Rank, Name, Platform, Year, Genre, Publisher, and regional sales columns (NA, EU, JP, Other, Global).
+— the score professional reviewers give a game — using only information that would be available *before* the game even comes out.
 
-[Markdown cell: Target construction introduction]
+The big question: can Random Forest and Extreme Gradient Boosting — also called XGBoost 
 
-First we construct the target variable: hit_game is 1 if Global_Sales is at least 1.0 million, 0 otherwise. We then drop all sales, rank, and identifier columns so the model cannot see the answer during training.
+— look at pre-release details — things like publisher, developer, platform, genre, rating, and release year
 
-[Code cell: Target construction + leakage control]
+— and accurately estimate what critics will score a game? And just as importantly, can they do it on *newer* games they've never seen before?
 
-This is the most important preprocessing step. I create the target variable hit_game, which is 1 if Global_Sales is at least 1.0 million and 0 otherwise. Then I drop all sales and rank columns—including the game name—because those are post-release results that would leak information into the model.
+To test this fairly, I'm using Kaggle's Video Game Sales with Ratings dataset, which covers releases through December 2016. 
 
-[Markdown cell: Data cleaning introduction]
+I'll train on older games, lock away a set of newer games as a hidden test group, then compare both programs on average error, a stricter error measure, 
 
-Next we clean the data. We remove exact duplicate rows. We drop any rows where Year or Publisher is missing, since both are needed as model features. We convert Year from float to integer for consistency.
+and the share of variation explained.
 
-[Code cell: Data cleaning]
+Last, I'll run some imaginary game profiles through both programs to see what scores they'd predict.
 
-I remove exact duplicate rows, then drop any rows where Year or Publisher is missing. I convert Year from float to integer. I also print the cleaned shape, hit rate, and hit count.
+Let's Start."
 
-[Markdown cell: EDA introduction]
 
-Before modeling, we explore the distribution of hits by publisher and genre to understand the data better. This helps us see which publishers and genres produce the most million-plus sellers, informing our model's predictions. Below is the first visualization.
 
-[Code cell: Visualization 1 — Top 15 publishers by total hits]
+[NOTEBOOK CELL 1 — IMPORTS — 1:30 to 2:30]
 
-This bar chart shows which publishers have produced the most million-plus sellers (games with Global_Sales >= 1.0M) across the entire dataset. It establishes which publishers are historically the most successful at producing hits, providing context for the machine learning model.
+(Show code cell: imports and constants)
 
-[Markdown cell: Visualization 1 explanation]
+"What you're seeing here is the setup. I'm importing pandas and numpy for data handling, matplotlib for visualization, and scikit-learn for modeling.
 
-This bar chart shows which publishers have produced the most million-plus sellers across the entire dataset. It establishes which publishers are historically the most successful at producing hits, providing context for the machine learning model.
+From scikit-learn I'm pulling tools for time-ordered validation, turning text categories into numbers, filling in missing values, 
 
-[Code cell: Visualization 2 — Hit rate by genre]
+organizing the cleaning steps, the Random Forest program, and the error measures.
 
-This bar chart shows the hit rate (proportion of games selling 1M+ copies) for each genre. Genres with higher hit rates are more likely to produce million-plus sellers, which helps us understand whether genre is a meaningful predictor for the model.
+I'm also importing XGBRegressor from XGBoost.
 
-[Markdown cell: Visualization 2 explanation]
+I set RANDOM_STATE to 42 so everything is reproducible, DATA_FILE points to our Kaggle spreadsheet, 
 
-This bar chart shows the hit rate for each genre. Genres with higher hit rates are more likely to produce million-plus sellers, which helps us understand whether genre is a meaningful predictor for the model.
+and CUTOFF_YEAR is 2012 — that's the year we'll use to split older games from newer games.
 
-[Code cell: Visualization 3 — Million-plus sellers per release year]
 
-This line chart shows the number of million-plus sellers released each year. It reveals temporal trends in hit production—whether hit production has increased or decreased over time—which helps contextualize the Year feature used in the model.
 
-[Markdown cell: Visualization 3 explanation]
 
-This line chart shows the number of million-plus sellers released each year. It reveals temporal trends in hit production, which helps contextualize the Year feature used in the model.
+[NOTEBOOK CELL 2 — STEP 1: LOAD AND INSPECT — 2:30 to 5:00]
 
-[Code cell: Visualization 4 — Hit rate by Publisher × Year heatmap]
+(Show code cell: df_raw = pd.read_csv... prints)
 
-This heatmap shows the hit rate for each of the top 10 publishers across release years. Darker cells indicate a higher proportion of that publisher's games were hits in that year. It reveals whether certain publishers consistently produce hits over time or have peak periods.
+"Step one: load the spreadsheet and take a first look. I read the file into df_raw and immediately print the shape 
 
-[Markdown cell: Visualization 4 explanation]
+— how many rows and columns — the column names, whether each column contains text or numbers, the first five rows, and how many missing entries exist per column.
 
-This heatmap shows the hit rate for each of the top 10 publishers across release years. Darker cells indicate a higher proportion of hits, revealing whether certain publishers consistently produce hits over time.
+Why? Because before we predict anything, we need to know what we're working with.
 
-[Markdown cell: Train/test split introduction]
+How big is the dataset? 
 
-Here we train a model to predict whether a game will be a million-plus seller based on its pre-release features. We use a stratified train/test split to ensure the hit/non-hit distribution is preserved in both sets. The features are Publisher, Platform, Year, and Genre—all known before release. The target is the binary hit_game label (Global_Sales >= 1.0 million).
+Which columns contain useful information? Are there missing values we need to deal with? What's the range of release years?
 
-[Code cell: Train / test split]
+I also check exact duplicates, the year distribution, the top categories for Publisher, Developer, Platform, Genre, and Rating, and a summary of Critic_Score 
 
-I split the data into training and test sets using a stratified split so both sets preserve the same hit rate. I keep the test set completely untouched until the very end so it's a true held-out evaluation.
+— the number I'm trying to predict.
 
-[Code cell: Engineer pre-release features]
+Critic_Score is a continuous number, which tells us this is a prediction problem where we estimate a score, not sort games into categories."
 
-Now I engineer features that would be known before release. I create a release_decade column from the year (e.g., "1990s", "2000s"), and a console_generation column mapping each platform to its hardware generation. All feature engineering is done on the training data only and applied to the test set, preventing data leakage.
 
-[Code cell: Preprocessing pipeline]
 
-I build a ColumnTransformer pipeline. Numeric features (Year, console_generation) get median imputation. Categorical features (Publisher, Platform, Genre, release_decade) get most-frequent imputation followed by one-hot encoding. I also set up a 5-fold stratified cross-validator for model evaluation.
 
-[Markdown cell: Random Forest and XGBoost introduction]
+[NOTEBOOK CELL 3 — STEP 2: CLEAN AND BLOCK FUTURE INFORMATION — 5:00 to 8:30]
 
-The two algorithms I'm using are Random Forest—a bagged ensemble of decision trees—and XGBoost, a gradient-boosted tree ensemble. Both are tree-based ensembles we haven't covered in class, and both are well-suited to binary classification with categorical features.
+(Show code cell: cleaning and drop_cols)
 
-[Code cell: Define both models]
+"Step two is the most important part of this whole project: cleaning the data and preventing information from leaking ahead of time.
 
-I define two scikit-learn pipelines. Each chains preprocessing and the classifier. For Random Forest, I use 300 trees with balanced class weights. For XGBoost, I use 300 estimators, max depth 6, learning rate 0.05, and logloss as the evaluation metric.
+First, I remove exact duplicate entries so the same game isn't counted twice.
 
-[Markdown cell: Random Forest cross-validation introduction]
+Next, I remove rows missing Critic_Score, Year_of_Release, or Publisher. We need Critic_Score as the number we're predicting, 
 
-Next, I evaluate Random Forest using stratified 5-fold cross-validation on the training data.
+Year_of_Release to split by time, and Publisher as an important detail for predictions — without them, the row isn't usable.
 
-[Code cell: Random Forest cross-validation]
+Then comes the strict leakage control. I remove the Name column — that's just a title, not useful for prediction 
 
-I run cross-validate with accuracy, F1, precision, and recall scoring. Then I fit the full pipeline on all training data and evaluate on the held-out test set, printing accuracy, precision, recall, F1, and the confusion matrix.
+— and every column that contains details only known *after* a game is released and reviewed: 
 
-[Markdown cell: XGBoost cross-validation introduction]
+NA_Sales, EU_Sales, JP_Sales, Other_Sales, Global_Sales, User_Score, Critic_Count, and User_Count.
 
-Now I do the same evaluation for XGBoost.
+Why? Because sales numbers and review counts are things we only know after a game is out. 
 
-[Code cell: XGBoost cross-validation]
+If we let the program see Global_Sales or Critic_Count during training, it would basically memorize the answer and look 
 
-I run the same 5-fold cross-validation and test-set evaluation for XGBoost, printing all the same metrics and the confusion matrix.
+amazing while being useless in the real world.
 
-[Code cell: Summary table]
+For a pre-release prediction tool, we can only use information known before launch: publisher, developer, platform, genre, rating, and year. 
 
-I combine the test-set metrics and cross-validation means into a summary table so you can compare Random Forest and XGBoost side by side.
+Everything after release gets cut.
 
-[Markdown cell: Performance visualization introduction]
+After this step, only pre-release details plus the score we're trying to predict remain."
 
-The following visualization compares Random Forest and XGBoost side by side on the held-out test set. It shows accuracy, precision, recall, and F1 score for both models so we can see which algorithm performs better at predicting million-plus sellers.
 
-[Code cell: Visualization 5 — Test metrics grouped bar chart]
 
-This grouped bar chart places Random Forest and XGBoost side by side for each metric. It makes it easy to see which model wins on accuracy, precision, recall, and F1, giving a quick visual comparison of the two algorithms.
 
-[Markdown cell: Visualization 5 explanation]
+[NOTEBOOK CELL 4 — STEP 3: CREATE NEW DETAILS — 8:30 to 11:00]
 
-This grouped bar chart places Random Forest and XGBoost side by side for each metric, giving a quick visual comparison of the two algorithms.
+(Show code cell: FEATURE_COLS, platform_generation, release_decade, console_generation)
 
-[Code cell: Visualization 6 — Confusion matrix heatmaps]
+"Step three: create new details. I define the columns I'll use — Publisher, Developer, Platform, Year_of_Release, Genre, Rating 
 
-These confusion matrix heatmaps show where each model makes errors. Rows are the true class (Not a Hit / Hit), columns are the predicted class. The numbers show how many games were correctly or incorrectly classified, revealing whether the model tends to miss hits or falsely label non-hits as hits.
+— plus two new details I build.
 
-[Markdown cell: Visualization 6 explanation]
+First, release_decade. I take Year_of_Release, divide by 10, multiply by 10, and add an 's' — so 2006 becomes '2000s', 1994 becomes '1990s'. 
 
-These confusion matrix heatmaps show where each model makes errors, revealing whether the model tends to miss hits or falsely label non-hits as hits.
+This gives the program a coarse time bucket instead of treating every single year as a totally separate category.
 
-[Markdown cell: Feature importance introduction]
+Second, console_generation. I map each Platform to a generation number — for example, NES is generation 3, PlayStation 2 is generation 6, 
 
-This code calculates the feature importance for the models using training data only. It fits the preprocessing pipeline to the training data, retrieves the one-hot encoded feature names, and combines them with numeric features. This ensures no test-set information leaks into the feature importance calculation. The following visualization charts these importance scores.
+PlayStation 4 is generation 8. Platforms not in my dictionary get a 0. This captures the idea that newer consoles tend to have different 
 
-[Code cell: Feature importance calculation]
+review patterns than older ones, without making the program learn 'Wii' and 'Wii U' as completely unrelated strings.
 
-I pull the feature importances from the trained Random Forest and XGBoost models and print the top 10 most important features for each.
+The number I'm trying to predict is Critic_Score."
 
-[Code cell: Visualization 7 — Feature importance bar charts]
 
-This bar chart compares the top 10 most important features for Random Forest and XGBoost side by side. Feature importance tells us which pre-release variables (Publisher, Platform, Year, Genre, release decade, console generation) contribute most to each model's predictions.
 
-[Markdown cell: Visualization 7 explanation]
 
-This bar chart compares the top 10 most important features for each model, showing which pre-release variables contribute most to the predictions.
+[NOTEBOOK CELL 5 — LOOK AT CRITIC SCORE DISTRIBUTION — 11:00 to 13:30]
 
-[Markdown cell: Post-model analysis introduction]
+(Show code cell: groupby averages + hist + bar charts)
 
-Post-model analysis: we group the test set predictions by Publisher and Year to see which publishers produce the most million-plus sellers per year. This directly answers the project question using the actual outcomes from the held-out test set. The following visualizations show the results.
+"Before building predictions, I look at how Critic_Score is distributed across the cleaned dataset. 
 
-[Code cell: Post-model analysis — publisher × year hit production]
+I also calculate average critic scores grouped by publisher, developer, genre, platform, and rating to see whether certain categories tend to receive higher or lower scores. 
 
-I combine the test set features with actual hit labels and both models' predictions into a results DataFrame. Then I group by Publisher and Year to compute total hits, game counts, and hit rates. I also identify the top 10 publishers by total actual hits in the test set.
+Finally, I create charts to visualize these patterns.
 
-[Code cell: Visualization 8 — Top publishers by actual hits]
+This step gives me a feel for the data: Are most critic scores clustered in a narrow range? 
 
-This bar chart shows which publishers produced the most million-plus sellers in the held-out test set, based on actual outcomes. It directly answers the project question: which publishers produce the most hits.
+Do some publishers or genres consistently earn higher scores? 
 
-[Markdown cell: Visualization 8 explanation]
+This helps me understand whether the details I plan to use actually seem related to critic scores.
 
-This bar chart shows which publishers produced the most million-plus sellers in the held-out test set, based on actual outcomes.
+The first chart is a histogram: each bar shows how many games received a particular range of critic scores. 
 
-[Code cell: Visualization 9 — Hits per year for top 5 publishers]
+The next two charts show average critic scores by publisher and by genre."
 
-This line chart shows actual million-plus sellers per year for the top 5 publishers. It reveals whether hit production is consistent over time or concentrated in certain years for each publisher.
 
-[Markdown cell: Visualization 9 explanation]
 
-This line chart shows actual million-plus sellers per year for the top 5 publishers, revealing whether hit production is consistent over time or concentrated in certain years.
 
-[Markdown cell: Results]
+[NOTEBOOK CELL 6 — SPLIT BY TIME AND SET UP RELIABILITY CHECKS — 13:30 to 15:30]
 
-Results
-Yes, pre-release metadata (Publisher, Platform, Year, Genre) has predictive power for whether a game will be a million-plus seller.
-XGBoost and Random Forest are compared side by side on accuracy, precision, recall, and F1.
-The publisher-by-year analysis shows which publishers produce the most hits per year based on actual test-set outcomes.
-This works as a triage tool for identifying high-potential publishers, but cannot capture game quality or marketing spend, so it is not a definitive hit detector.
-[Code cell: Save processed features]
+(Show code cell: train_mask, X_train, X_test, y_train, y_test)
 
-I save the test set predictions and the engineered training and test features to CSV files for reuse.
+"Step four: split the data by time instead of at random.
+
+I sort the data by year, then use a cutoff — 2012. Games released in 2012 or earlier go into the training group. 
+
+Games released after 2012 go into a hidden test group that the programs never touch during training.
+
+Why split by time? In the real world, you would train on past games and try to predict future ones. 
+
+A random split could let future details leak into the past — the program might learn from 2015 games to predict 2010 games,
+
+ which makes no sense and makes the results look better than reality.
+
+Keeping newer games locked away until the end gives an honest measure of how well the programs would work on games released after the training period.
+
+Inside the older-games training group, I use time-ordered validation. 
+
+This means I create several chunks of time: 
+
+train on earlier years, check on later years within that group, then move forward. 
+
+It tests whether the programs can predict slightly newer years using only slightly older years, without any future information flowing backward.
+
+I also prepare a cleaning and conversion sequence that runs inside each time chunk. For numeric details 
+
+— release year and console generation — I fill in missing values using the middle value. 
+
+For text details — publisher, developer, platform, genre, rating, and release decade — I fill in missing values with the most common entry, 
+
+then convert each text category into its own yes/no column.
+
+I keep a setting that handles brand-new categories: if the test group or an imaginary profile contains a publisher or platform 
+
+never seen during training, the program will not crash — it will treat that unknown category as all zeros.
+
+I do not adjust numbers to similar scales, because tree-based programs 
+
+— which make predictions by asking a series of yes/no questions."
+
+
+
+
+
+[NOTEBOOK CELL 7 — TRAIN BOTH PROGRAMS WITH TIME-ORDERED CHECKS — 15:30 to 17:30]
+
+(Show code cell: make_preprocess, tscv)
+
+"I define two complete sequences: a cleaning-and-conversion step followed by a prediction program.
+
+The first program is Random Forest. It builds many decision trees — each one asks yes/no questions about the details, 
+
+for example, 'Is the publisher Nintendo?' or 'Is the year after 2010?' — and averages their answers.
+
+The second program is Extreme Gradient Boosting (XGBoost). 
+
+It also uses decision trees, but builds them one after another, with each new tree trying to correct the mistakes made by the previous ones.
+
+I check both programs using time-ordered validation on the older-games training group only. 
+
+I measure three things:
+
+• Average error: how far off the predictions are, on average, measured in points.
+
+• A stricter error measure: similar to average error, but it penalizes very large mistakes more heavily.
+
+• Share of variation explained: what portion of the differences between critic scores the program can account for 
+  (higher is better, with 1 meaning perfect prediction).
+
+This step tells me how each program performs when predicting later years using only earlier years, without yet touching the hidden test group of brand-new games."
+
+
+
+
+
+[NOTEBOOK CELL 8 — CHECK BOTH PROGRAMS ON HIDDEN NEWER GAMES — 17:30 to 20:00]
+
+(Show code cell: fit both programs, eval_metrics, summary)
+
+"Now the moment of truth. I train both programs on the full group of older games and ask them to predict critic scores for the hidden newer games 
+
+— games released after 2012 that the programs have never seen.
+
+I compare the same three measures — average error, stricter error, and share of variation explained — for both programs on this test group. 
+
+Whichever program has the lower error scores and higher share of variation explained is doing a better job of capturing 
+
+the relationship between pre-release details and critic scores.
+
+
+
+
+
+
+
+
+[NOTEBOOK CELL 9 — SCORE IMAGINARY GAME PROFILES SIDE BY SIDE — 20:00 to 22:30]
+
+(Show code cell: profiles DataFrame + predictions)
+
+"Finally, I pass a few made-up game profiles through both trained programs to compare the critic scores they predict. 
+
+These profiles are not in the training data at all.
+
+The examples are:
+
+• An Action game from a major publisher with an established developer, on a modern home console.
+
+• A Role-Playing game from a well-known publisher and developer, on a modern console.
+
+• A Puzzle game from a smaller publisher, on an older platform.
+
+One of these profiles uses a platform (Switch) that may not have existed in the older training data. 
+
+The setting that handles unknown categories prevents the program from crashing in that case 
+
+— it treats the unfamiliar platform as all zeros.
+
+you can describe an unreleased game and see what critic score each program would predict for it.
+
+
+
+
+
+
+[NOTEBOOK CELL 10 — CREATE THE SUMMARY CHARTS — 22:30 to 26:00]
+
+(Show code cells: distribution plot, publisher/genre bars, time trend, predicted vs actual, metrics bar chart)
+
+
+
+"I create five charts to help interpret the results:
+
+First, a histogram comparing critic score distributions between the older training games and the newer hidden test games.
+
+Second, average critic scores by publisher (top 12) and by genre.
+
+Third, average critic score over time, with a line marking the 2012 split between training and testing.
+
+Fourth, predicted versus actual critic scores for both programs on the hidden test group. Points closer to the diagonal line mean better predictions.
+
+Fifth, a side-by-side bar chart comparing the error measures and share of variation explained for both programs on the test group."
+
+
+
+[CONCLUSION — 26:00 to 28:00]
+
+(Show conclusion markdown cell)
+
+
+"To wrap up: both programs are trained only on details known before a game is released, 
+
+and both are tested on a separate group of newer games they have never seen. 
+
+The time-ordered validation and the connected cleaning-and-conversion sequence make sure missing details are filled in and text 
+
+categories are converted using only older information — no future details leak backward.
+
+Comparing the average error, stricter error, and share of variation explained on the hidden test group shows whether 
+
+Random Forest or Extreme Gradient Boosting (XGBoost) better captures the relationship between pre-release details and critic scores. 
+
+The imaginary profiles show how each program scores made-up games, including platforms not seen during training.
+
+limitationon the data do exist we dont have a means to get the critic scores depend on things like
+
+how fun the game is to play, 
+
+development budget, 
+
+marketing, 
+
+and review based by timing 
+
+so this is an estimate based on pre-release details, not a guaranteed predictor.
+
+But it's a solid demonstration of how to use Random Forests and XGBoost to train and use a time-validation prediction pipeline 
+
+and compare both Machine learning algorythms.
+
+Thanks for watching!"
